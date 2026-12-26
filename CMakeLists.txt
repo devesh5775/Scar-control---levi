@@ -6,7 +6,7 @@ add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include stdlib.h>")
 include(FetchContent)
 FetchContent_Declare(preloader_android
     GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git
-    GIT_TAG 0.2.3)
+        GIT_TAG cc08b40a31471d3e2dedb267f5f17b28da2b0604)
 FetchContent_MakeAvailable(preloader_android)
 
 add_library(macro_test SHARED main.cpp)
