@@ -1,7 +1,4 @@
-#include <algorithm>
 #include <atomic>
-#include <cstdlib>
-#include <string>
 #include <thread>
 #include <unistd.h>
 
@@ -13,8 +10,7 @@ namespace {
 constexpr const char *kModule = "macro_test.module";
 constexpr const char *kButton = "macro_test.lunge";
 
-// Attack button position, in percent of the screen
-std::atomic<int> gX{85}, gY{60};
+pl::log::Logger *logger = nullptr;
 std::atomic<bool> gBusy{false};
 
 void clearError(JNIEnv *env) {
@@ -31,26 +27,43 @@ void sendKey(JNIEnv *env, jobject inst, int code) {
   clearError(env);
 }
 
-void sendTouch(JNIEnv *env, jobject inst, float x, float y) {
-  jclass clock = env->FindClass("android/os/SystemClock");
-  jmethodID now = env->GetStaticMethodID(clock, "uptimeMillis", "()J");
-  jclass motion = env->FindClass("android/view/MotionEvent");
-  jmethodID obtain = env->GetStaticMethodID(
-      motion, "obtain", "(JJIFFI)Landroid/view/MotionEvent;");
-  jmethodID setSource = env->GetMethodID(motion, "setSource", "(I)V");
-  jmethodID send = env->GetMethodID(env->GetObjectClass(inst), "sendPointerSync",
-                                    "(Landroid/view/MotionEvent;)V");
-  jlong start = env->CallStaticLongMethod(clock, now);
-  for (int action = 0; action <= 1; ++action) { // 0 = down, 1 = up
-    jlong time = env->CallStaticLongMethod(clock, now);
-    jobject event = env->CallStaticObjectMethod(motion, obtain, start, time,
-                                                action, x, y, 0);
-    env->CallVoidMethod(event, setSource, 0x1002); // touchscreen
-    env->CallVoidMethod(inst, send, event);
+// Sends a mouse click straight into the game through the launcher's own
+// input code, so no screen touch is involved
+void sendMouse(JNIEnv *env, int button) {
+  jclass thread = env->FindClass("android/app/ActivityThread");
+  jobject app = env->CallStaticObjectMethod(
+      thread, env->GetStaticMethodID(thread, "currentApplication",
+                                     "()Landroid/app/Application;"));
+  jobject loader = env->CallObjectMethod(
+      app, env->GetMethodID(env->GetObjectClass(app), "getClassLoader",
+                            "()Ljava/lang/ClassLoader;"));
+  jmethodID loadClass = env->GetMethodID(
+      env->FindClass("java/lang/ClassLoader"), "loadClass",
+      "(Ljava/lang/String;)Ljava/lang/Class;");
+  jstring name = env->NewStringUTF(
+      "org.levimc.launcher.core.mods.inbuilt.nativemod.PojavControlsMod");
+  auto cls = static_cast<jclass>(env->CallObjectMethod(loader, loadClass, name));
+  if (env->ExceptionCheck() || !cls) {
+    logger->error("MacroTest: input class not found");
     clearError(env);
-    env->DeleteLocalRef(event);
-    if (action == 0) usleep(30000);
+    return;
   }
+  jmethodID init = env->GetStaticMethodID(cls, "initialize", "()Z");
+  if (!init || !env->CallStaticBooleanMethod(cls, init)) {
+    logger->error("MacroTest: input init failed");
+    clearError(env);
+    return;
+  }
+  jmethodID send = env->GetStaticMethodID(cls, "nativeSendMouseButton", "(IZ)V");
+  if (!send) {
+    clearError(env);
+    return;
+  }
+  env->CallStaticVoidMethod(cls, send, button, JNI_TRUE);
+  usleep(30000);
+  env->CallStaticVoidMethod(cls, send, button, JNI_FALSE);
+  clearError(env);
+  logger->info("MacroTest: mouse click sent");
 }
 
 void runLunge(JavaVM *vm) {
@@ -58,12 +71,10 @@ void runLunge(JavaVM *vm) {
   if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
     jclass cls = env->FindClass("android/app/Instrumentation");
     jobject inst = env->NewObject(cls, env->GetMethodID(cls, "<init>", "()V"));
-    auto screen = pl::modmenu::getHudSurfaceSize();
 
     sendKey(env, inst, 9); // key 2
     usleep(40000);
-    sendTouch(env, inst, screen.width * gX / 100.0f,
-              screen.height * gY / 100.0f);
+    sendMouse(env, 1); // left click
     usleep(40000);
     sendKey(env, inst, 8); // key 1
 
@@ -84,21 +95,12 @@ public:
   bool enable() {
     auto *self = pl::mod::NativeMod::current();
     mVm = self->getJavaVM();
+    logger = &self->getLogger();
 
     bool ok =
         pl::modmenu::ModuleBuilder(kModule, "Macro Test")
             .modId(self->getId())
             .defaultEnabled(true)
-            .config("x", "Attack X %", pl::modmenu::ConfigType::SliderInt, "85",
-                    "0", "100")
-            .config("y", "Attack Y %", pl::modmenu::ConfigType::SliderInt, "60",
-                    "0", "100")
-            .onConfigChanged([](std::string_view, std::string_view key,
-                                std::string_view value) {
-              int n = std::clamp(std::atoi(std::string(value).c_str()), 0, 100);
-              if (key == "x") gX = n;
-              if (key == "y") gY = n;
-            })
             .registerModule();
 
     return ok && pl::modmenu::ButtonBuilder(kButton, "Lunge")
