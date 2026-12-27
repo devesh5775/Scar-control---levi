@@ -171,6 +171,9 @@ void addButton(int i) {
   uint32_t a = static_cast<uint32_t>(std::max(1, percent * 255 / 100)) << 24;
   pl::modmenu::ButtonBuilder(kButtons[i].id, get(i, "name"))
       .moduleId(i == kMace ? kDrawer : kMain)
+      // The launcher only reports the finger touching down for Hold buttons
+      .behavior(i == kDrawerButton ? pl::modmenu::ButtonBehavior::Click
+                                   : pl::modmenu::ButtonBehavior::Hold)
       .label(get(i, "name"))
       .sizeScale(std::atof(get(i, "w").c_str()), std::atof(get(i, "h").c_str()))
       .styleColors(a | 0x24282C, a | 0x4AE0A0, a | 0xFFFFFF)
