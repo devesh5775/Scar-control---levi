@@ -109,7 +109,20 @@ void runKeys(std::array<int, 3> codes, int gapMs) {
       if (!code) continue;
       std::this_thread::sleep_until(next);
       next = std::chrono::steady_clock::now() + std::chrono::milliseconds(gapMs);
-      env->CallVoidMethod(inst, send, code);
+      if (code == 39 || code == 40) { // left and right click: hold briefly
+        jclass keyClass = env->FindClass("android/view/KeyEvent");
+        jmethodID make = env->GetMethodID(keyClass, "<init>", "(II)V");
+        jmethodID sync = env->GetMethodID(cls, "sendKeySync",
+                                          "(Landroid/view/KeyEvent;)V");
+        jobject down = env->NewObject(keyClass, make, 0, code);
+        env->CallVoidMethod(inst, sync, down);
+        clearError(env);
+        usleep(50000);
+        jobject up = env->NewObject(keyClass, make, 1, code);
+        env->CallVoidMethod(inst, sync, up);
+      } else {
+        env->CallVoidMethod(inst, send, code);
+      }
       clearError(env);
     }
     gVm->DetachCurrentThread();
